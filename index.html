@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flower Classifier API Test</title>
+    <style>
+        /* Адаптивний та простий CSS */
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f4f4f9;
+            color: #333;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            width: 100%;
+            max-width: 600px;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+        h1 {
+            color: #4CAF50;
+            text-align: center;
+            margin-bottom: 5px;
+        }
+        p {
+            margin-bottom: 20px;
+            text-align: center;
+            line-height: 1.5;
+        }
+        .info-box {
+            background-color: #e0f7fa;
+            border-left: 5px solid #00BCD4;
+            padding: 15px;
+            margin-bottom: 25px;
+            border-radius: 4px;
+        }
+        input[type="file"] {
+            display: none;
+        }
+        .upload-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            border: 2px dashed #ccc;
+            padding: 30px;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: border-color 0.3s;
+        }
+        .upload-area:hover {
+            border-color: #4CAF50;
+        }
+        #upload-button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+        #result {
+            margin-top: 30px;
+            border-top: 1px solid #eee;
+            padding-top: 20px;
+        }
+        .prediction-item {
+            padding: 8px 0;
+            border-bottom: 1px dashed #f0f0f0;
+        }
+        .prediction-item:last-child {
+            border-bottom: none;
+        }
+        .confidence {
+            font-weight: bold;
+            color: #2196F3;
+        }
+        /* СТИЛІ ДЛЯ ПРЕВ'Ю */
+        #preview-image {
+            max-width: 100%;
+            max-height: 300px; /* Обмежуємо висоту для адаптивності */
+            display: none; /* Спочатку приховуємо */
+            margin-top: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>💐 Класифікатор Квітів </h1>
+
+    <div class="info-box">
+        <p>Ця модель розпізнає зображення 8 визначених типів квітів:</p>
+        <p id="class-list" style="font-weight: bold;"></p>
+        <p>Для коректної роботи завантажте лише одне зображення.</p>
+    </div>
+
+    <form id="upload-form">
+        <label for="file-input" class="upload-area">
+            <span>Натисніть тут або перетягніть файл</span>
+            <input type="file" id="file-input" accept="image/*" required>
+            <button type="submit" id="upload-button" disabled>Завантажити та Класифікувати</button>
+        </label>
+        
+        <img id="preview-image" src="#" alt="Завантажене фото" />
+
+        <div id="loading-status" style="text-align: center; margin-top: 10px; color: #FF9800; display: none;">
+            Обробка... Будь ласка, зачекайте.
+        </div>
+    </form>
+
+    <div id="result">
+        <h2>🔬 Результати Класифікації:</h2>
+        <div id="predictions-output">Будь ласка, завантажте зображення.</div>
+    </div>
+</div>
+
+<script>
+    // === КОНФІГУРАЦІЯ ===
+    const API_URL = 'http://127.0.0.1:8000/predict'; 
+    const CLASS_NAMES = [
+        'dahlia', 'dianthus','herber', 'lilies', 'lotos', 'roses', 'sunflowers', 'tulips'
+    ];
+
+    // 2. СЛОВНИК ПЕРЕКЛАДУ (для відображення на UI)
+    const UKRAINIAN_NAMES = {
+    'dahlia': 'Жоржина',
+    'dianthus': 'Гвоздика',
+    'herber': 'Гербера',
+    'lilies': 'Лілія',
+    'lotos': 'Лотос',
+    'roses': 'Троянда',
+    'sunflowers': 'Соняшник',
+    'tulips': 'Тюльпан'
+    };
+
+    // Відображення списку класів на сторінці (використовуємо переклад)
+    document.getElementById('class-list').textContent = 
+    CLASS_NAMES.map(name => UKRAINIAN_NAMES[name] || name).join(' | ');
+
+    const form = document.getElementById('upload-form');
+    const fileInput = document.getElementById('file-input');
+    const uploadButton = document.getElementById('upload-button');
+    const predictionsOutput = document.getElementById('predictions-output');
+    const loadingStatus = document.getElementById('loading-status');
+    const previewImage = document.getElementById('preview-image');
+
+    // Активувати кнопку, коли обрано файл, ТА ВІДОБРАЖЕННЯ ПРЕВ'Ю
+    fileInput.addEventListener('change', (event) => {
+        const file = event.target.files[0];
+
+        if (file) {
+            uploadButton.disabled = false;
+            uploadButton.textContent = `Класифікувати: ${file.name}`;
+
+            // Створюємо тимчасову URL-адресу для відображення зображення
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                previewImage.src = e.target.result;
+                previewImage.style.display = 'block';
+            };
+            reader.readAsDataURL(file); // Читаємо файл як Data URL
+
+        } else {
+            uploadButton.disabled = true;
+            uploadButton.textContent = 'Завантажити та Класифікувати';
+            previewImage.style.display = 'none'; // Приховуємо, якщо файл не обрано
+            previewImage.src = '#';
+        }
+    });
+
+    // Обробка відправки форми
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const file = fileInput.files[0];
+        if (!file) return;
+
+        // Візуальний зворотний зв'язок
+        loadingStatus.style.display = 'block';
+        predictionsOutput.innerHTML = '';
+        uploadButton.disabled = true;
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        try {
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                body: formData,
+            });
+
+            loadingStatus.style.display = 'none';
+            uploadButton.disabled = false;
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
+            }
+
+            const data = await response.json();
+            displayResults(data);
+
+        } catch (error) {
+            loadingStatus.style.display = 'none';
+            uploadButton.disabled = false;
+            predictionsOutput.innerHTML = `<p style="color: red;">Помилка: ${error.message}. Перевірте, чи запущено API!</p>`;
+        }
+    });
+
+    function displayResults(data) {
+    const predictions = data.predictions; 
+
+    if (!predictions || predictions.length === 0) {
+        predictionsOutput.innerHTML = `<p>Не вдалося отримати прогноз.</p>`;
+        return;
+    }
+
+    let html = '<h4>Топ-3 найбільш ймовірні класи:</h4>';
+    
+    predictions.forEach((p, index) => {
+        const rank = index + 1;
+        const confidence = (parseFloat(p.confidence) * 100).toFixed(2) + '%';
+        
+        const ukrName = UKRAINIAN_NAMES[p.flower_type] || p.flower_type;
+        
+        html += `
+            <div class="prediction-item">
+                ${rank}. <strong>${ukrName}</strong> (Ймовірність: <span class="confidence">${confidence}</span>)
+            </div>
+        `;
+    });
+    
+    predictionsOutput.innerHTML = html;
+}
+
+</script>
+</body>
+</html>
